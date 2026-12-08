@@ -4,7 +4,8 @@ import {
   EMULATOR_PROFILE_ENV,
   EMULATOR_PROFILE_NAME,
   ENDPOINT_OVERRIDE_ENV,
-  applyEndpointOverrides
+  applyEndpointOverrides,
+  resolvePostmanEndpointProfile
 } from '../src/lib/postman/base-urls.js';
 import { readActionInputs } from '../src/index.js';
 
@@ -42,6 +43,20 @@ describe('smoke-flow endpoint defaults', () => {
       postmanBifrostBaseUrl: 'https://bifrost-premium-https.gw.eu.postman.com',
       postmanIapubBaseUrl: 'https://iapub.eu.postman.co'
     });
+  });
+
+  it('routes every credential-bearing host to the EU stack for region eu', () => {
+    const eu = resolvePostmanEndpointProfile('prod', 'eu');
+    const us = resolvePostmanEndpointProfile('prod', 'us');
+    expect(eu).toMatchObject({
+      apiBaseUrl: 'https://api.eu.postman.com',
+      bifrostBaseUrl: 'https://bifrost-premium-https.gw.eu.postman.com',
+      gatewayBaseUrl: 'https://gateway.eu.postman.com',
+      iapubBaseUrl: 'https://iapub.eu.postman.co'
+    });
+    for (const key of ['apiBaseUrl', 'bifrostBaseUrl', 'gatewayBaseUrl', 'iapubBaseUrl'] as const) {
+      expect(eu[key], key).not.toBe(us[key]);
+    }
   });
 });
 
