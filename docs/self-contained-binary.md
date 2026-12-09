@@ -60,7 +60,7 @@ Mint against the API base for your region — `api.getpostman.com` for US, `api.
 
 ## Network requirements
 
-The binary bundles its runtime, but the reshape is an online operation. The agent needs outbound access (direct or via an HTTP/HTTPS proxy) to Postman for the entire run. On agents that enforce an outbound allowlist, allow **all** of the following (prod defaults). The region only changes the API host; the Bifrost and iapub hosts are the same for US and EU:
+The binary bundles its runtime, but the reshape is an online operation. The agent needs outbound access (direct or via an HTTP/HTTPS proxy) to Postman for the entire run. On agents that enforce an outbound allowlist, allow **all** of the following for your region (prod defaults):
 
 Node 24 does not activate `HTTP_PROXY` / `HTTPS_PROXY` handling for `fetch` by default. On a proxy-only agent, enable it explicitly; `NO_PROXY` remains available for bypasses:
 
@@ -74,11 +74,11 @@ Do not put `--use-env-proxy` in `NODE_OPTIONS`: the SEA deliberately ignores `NO
 | Host | Purpose |
 | --- | --- |
 | `api.getpostman.com` (US) / `api.eu.postman.com` (EU) | Public API — token minting/re-mint |
-| `bifrost-premium-https-v4.gw.postman.com` | Bifrost proxy — the access-token gateway for the Smoke collection generate/reshape/delete (`/ws/proxy`) |
-| `iapub.postman.co` | Session identity preflight (`/api/sessions/current`) |
+| `bifrost-premium-https-v4.gw.postman.com` (US) / `bifrost-premium-https.gw.eu.postman.com` (EU) | Bifrost proxy — the access-token gateway for the Smoke collection generate/reshape/delete (`/ws/proxy`) |
+| `iapub.postman.co` (US) / `iapub.eu.postman.co` (EU) | Session identity preflight (`/api/sessions/current`) |
 | `events.pm-cse.dev` | Best-effort anonymous completion telemetry; disable with `POSTMAN_ACTIONS_TELEMETRY=off` or `DO_NOT_TRACK=1` |
 
-Allowlisting only the API host is **not** enough: the gateway reshape and identity preflight will fail even though minting succeeds. This action does not contact `gateway.postman.com` or `dl-cli.pstmn.io` (those appear in the endpoint profile but are not used by this action), and it makes no runtime tool downloads.
+Allowlisting only the API host is **not** enough: the gateway reshape and identity preflight will fail even though minting succeeds. This action does not contact `gateway.postman.com` / `gateway.eu.postman.com` or `dl-cli.pstmn.io` (those appear in the endpoint profile but are not used by this action), and it makes no runtime tool downloads.
 
 ## Run
 
