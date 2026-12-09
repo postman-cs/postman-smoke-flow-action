@@ -8,6 +8,11 @@ import {
   resolvePostmanEndpointProfile
 } from '../src/lib/postman/base-urls.js';
 import { readActionInputs } from '../src/index.js';
+import {
+  __resetIdentityMemo,
+  crossCheckIdentities,
+  runCredentialPreflight
+} from '../src/postman/credential-identity.js';
 
 function armed(overrides: Record<string, string>): Record<string, string | undefined> {
   return { [EMULATOR_PROFILE_ENV]: EMULATOR_PROFILE_NAME, ...overrides };
@@ -57,6 +62,30 @@ describe('smoke-flow endpoint defaults', () => {
     for (const key of ['apiBaseUrl', 'bifrostBaseUrl', 'gatewayBaseUrl', 'iapubBaseUrl'] as const) {
       expect(eu[key], key).not.toBe(us[key]);
     }
+  });
+
+  it('interpolates the EU API base URL into credential recovery advice', async () => {
+    const mismatch = crossCheckIdentities({
+      apiBaseUrl: 'https://api.eu.postman.com',
+      pmak: { source: 'pmak/me', teamId: 'team-a' },
+      session: { source: 'iapub/sessions', teamId: 'team-b' },
+      mode: 'enforce',
+      mask: (v) => v
+    });
+    expect(mismatch.message).toContain('POST https://api.eu.postman.com/service-account-tokens');
+
+    __resetIdentityMemo();
+    await expect(
+      runCredentialPreflight({
+        apiBaseUrl: 'https://api.eu.postman.com',
+        iapubBaseUrl: 'https://iapub.eu.postman.co',
+        postmanAccessToken: 'expired-eu-token',
+        mode: 'enforce',
+        mask: (v) => v,
+        log: { info: () => undefined, warning: () => undefined },
+        fetchImpl: async () => new Response('unauthorized', { status: 401 })
+      })
+    ).rejects.toThrow('POST https://api.eu.postman.com/service-account-tokens');
   });
 });
 

@@ -23,6 +23,7 @@ import { PostmanGatewaySmokeClient } from './postman/postman-gateway-smoke-clien
 import { AccessTokenProvider, mintAccessTokenIfNeeded } from './lib/postman/token-provider.js';
 import {
   applyEndpointOverrides,
+  parsePostmanRegion,
   resolvePostmanEndpointProfile,
   type PostmanEndpointProfile
 } from './lib/postman/base-urls.js';
@@ -111,11 +112,7 @@ function parseBooleanInput(
  * is rejected by the US iapub and Bifrost hosts.
  */
 function resolvePostmanRegionEndpoints(regionInput: string): PostmanEndpointProfile {
-  const region = String(regionInput || 'us').trim().toLowerCase();
-  if (region !== 'us' && region !== 'eu') {
-    throw new Error(`postman-region must be one of: us, eu; got: ${region}`);
-  }
-  return resolvePostmanEndpointProfile('prod', region);
+  return resolvePostmanEndpointProfile('prod', parsePostmanRegion(regionInput));
 }
 
 function getInput(name: string, env: NodeJS.ProcessEnv): string {

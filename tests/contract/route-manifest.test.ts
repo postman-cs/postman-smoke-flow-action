@@ -17,7 +17,8 @@ const tempDirs: string[] = [];
 const EXTRACTION_CONFIG = {
   serviceAliases: {
     'probeSessionIdentity:baseUrl': 'iapub',
-    'this.apiBaseUrl': 'postman-api'
+    'this.apiBaseUrl': 'postman-api',
+    'POSTMAN_ENDPOINTS.prod.us.appVersionBaseUrl': 'dl.pstmn.io'
   }
 } as const;
 

@@ -1,4 +1,6 @@
-const UPDATE_URL = 'https://dl.pstmn.io/update/status?currentVersion=12.0.0&platform=osx_arm64';
+import { POSTMAN_ENDPOINTS } from '@postman-cs/automation-core';
+
+const UPDATE_URL = `${POSTMAN_ENDPOINTS.prod.us.appVersionBaseUrl}/update/status?currentVersion=12.0.0&platform=osx_arm64`;
 const FLOOR_VERSION = '12.0.0';
 const VERSION_RE = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 

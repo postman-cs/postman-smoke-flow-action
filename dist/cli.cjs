@@ -38913,8 +38913,148 @@ function isRetryableGatewayFailure(status, body = "") {
   return isTransientHttpStatus(status) || RETRYABLE_GATEWAY_BODY.test(body);
 }
 
+// node_modules/@postman-cs/automation-core/dist/http/endpoints.js
+var PROD_US_ENDPOINTS = Object.freeze({
+  apiBaseUrl: "https://api.getpostman.com",
+  iapubBaseUrl: "https://iapub.postman.co",
+  bifrostBaseUrl: "https://bifrost-premium-https-v4.gw.postman.com",
+  fallbackBaseUrl: "https://go.postman.co/_api",
+  gatewayBaseUrl: "https://gateway.postman.com",
+  webBaseUrl: "https://go.postman.co",
+  observabilityBaseUrl: "https://api.observability.postman.com",
+  observabilityEnv: "production",
+  cliInstallUrl: "https://dl-cli.pstmn.io/install/unix.sh",
+  cliWindowsInstallUrl: "https://dl-cli.pstmn.io/install/win64.ps1",
+  appVersionBaseUrl: "https://dl.pstmn.io"
+});
+var PROD_EU_ENDPOINTS = Object.freeze({
+  apiBaseUrl: "https://api.eu.postman.com",
+  iapubBaseUrl: "https://iapub.eu.postman.co",
+  bifrostBaseUrl: "https://bifrost-premium-https.gw.eu.postman.com",
+  fallbackBaseUrl: "https://go.eu.postman.co/_api",
+  gatewayBaseUrl: "https://gateway.eu.postman.com",
+  webBaseUrl: "https://go.eu.postman.co",
+  observabilityBaseUrl: "https://api.observability.eu.postman.com",
+  observabilityEnv: "production",
+  cliInstallUrl: "https://dl-cli.pstmn.io/install/unix.sh",
+  cliWindowsInstallUrl: "https://dl-cli.pstmn.io/install/win64.ps1",
+  appVersionBaseUrl: "https://dl.pstmn.io"
+});
+var BETA_US_ENDPOINTS = Object.freeze({
+  apiBaseUrl: "https://api.getpostman-beta.com",
+  iapubBaseUrl: "https://iapub.postman.co",
+  bifrostBaseUrl: "https://bifrost-https-v4.gw.postman-beta.com",
+  fallbackBaseUrl: "https://go.postman-beta.co/_api",
+  gatewayBaseUrl: "https://gateway.postman-beta.com",
+  webBaseUrl: "https://go.postman-beta.co",
+  observabilityBaseUrl: "https://api.observability.postman-beta.com",
+  observabilityEnv: "beta",
+  cliInstallUrl: "https://dl-cli.pstmn-beta.io/install/unix.sh",
+  cliWindowsInstallUrl: "https://dl-cli.pstmn-beta.io/install/win64.ps1",
+  appVersionBaseUrl: "https://dl.pstmn.io"
+});
+var POSTMAN_ENDPOINTS = Object.freeze({
+  prod: Object.freeze({
+    us: PROD_US_ENDPOINTS,
+    eu: PROD_EU_ENDPOINTS
+  }),
+  beta: Object.freeze({
+    us: BETA_US_ENDPOINTS
+  })
+});
+var EMULATOR_PROFILE_ENV = "POSTMAN_TEST_EMULATOR_PROFILE";
+var EMULATOR_PROFILE_NAME = "emulator";
+function parsePostmanRegion(value) {
+  const normalized = String(value || "us").trim().toLowerCase();
+  if (normalized === "us" || normalized === "eu") {
+    return normalized;
+  }
+  throw new Error(`Unsupported postman-region "${toOneLine(String(value ?? ""))}". Supported values: us, eu`);
+}
+function parsePostmanStack(value) {
+  const normalized = String(value || "prod").trim().toLowerCase();
+  if (normalized === "prod" || normalized === "beta") {
+    return normalized;
+  }
+  throw new Error(`Unsupported postman-stack "${toOneLine(String(value ?? ""))}". Supported values: prod, beta`);
+}
+function resolvePostmanEndpoints(stack = "prod", region = "us") {
+  const normalizedStack = parsePostmanStack(stack);
+  const normalizedRegion = parsePostmanRegion(region);
+  if (normalizedStack === "beta" && normalizedRegion !== "us") {
+    throw new Error("postman-region=eu is only supported with postman-stack=prod");
+  }
+  const entry = normalizedStack === "beta" ? POSTMAN_ENDPOINTS.beta.us : POSTMAN_ENDPOINTS.prod[normalizedRegion];
+  return { ...entry };
+}
+function readEndpointEnv(env, name) {
+  return String(env[name] ?? "").trim();
+}
+function isLoopbackHost(rawHostname) {
+  const hostname = rawHostname.toLowerCase().replace(/^\[/, "").replace(/\]$/, "");
+  return hostname === "localhost" || hostname === "::1" || /^127(?:\.\d{1,3}){3}$/.test(hostname);
+}
+function normalizeEndpointOverride(envName, raw, nonLoopbackErrorCode) {
+  const invalid = (reason) => new Error(`ENDPOINT_PROFILE_OVERRIDE_INVALID: ${envName} ${reason}`);
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw invalid("must be an absolute http(s) URL");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw invalid(`must use http or https, got "${parsed.protocol}"`);
+  }
+  if (parsed.username || parsed.password) {
+    throw invalid("must not embed credentials");
+  }
+  if (parsed.search || parsed.hash) {
+    throw invalid("must not carry a query string or fragment");
+  }
+  if (!isLoopbackHost(parsed.hostname)) {
+    throw new Error(`${nonLoopbackErrorCode}: ${envName} must target a loopback host (localhost, 127.0.0.0/8, or ::1), got "${parsed.hostname}"; the emulator profile cannot redirect credential-bearing traffic to a remote host.`);
+  }
+  return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
+}
+function applyEmulatorEndpointOverrides(live, envMap, env = process.env, options) {
+  const fields = Object.keys(envMap);
+  const profileName = readEndpointEnv(env, EMULATOR_PROFILE_ENV);
+  if (!profileName) {
+    const set = fields.map((field) => envMap[field]).filter((name) => Object.hasOwn(env, name));
+    if (set.length > 0) {
+      throw new Error(`ENDPOINT_PROFILE_NOT_ARMED: ${set.join(", ")} set without ${EMULATOR_PROFILE_ENV}=${EMULATOR_PROFILE_NAME}; endpoint overrides are ignored unless the emulator profile is armed, so this would have hit live hosts.`);
+    }
+    return live;
+  }
+  if (profileName !== EMULATOR_PROFILE_NAME) {
+    throw new Error(`ENDPOINT_PROFILE_UNKNOWN: ${EMULATOR_PROFILE_ENV}="${toOneLine(profileName)}"; supported values: ${EMULATOR_PROFILE_NAME}`);
+  }
+  const nonLoopbackCode = options?.nonLoopbackErrorCode ?? "ENDPOINT_PROFILE_OVERRIDE_INVALID";
+  const resolved = {};
+  for (const field of fields) {
+    const envName = envMap[field];
+    const raw = readEndpointEnv(env, envName);
+    if (!raw) {
+      throw new Error(`ENDPOINT_PROFILE_OVERRIDE_MISSING: ${envName} is required when ${EMULATOR_PROFILE_ENV}=${EMULATOR_PROFILE_NAME}; the emulator profile never falls back to a live host.`);
+    }
+    resolved[field] = normalizeEndpointOverride(envName, raw, nonLoopbackCode);
+  }
+  const aliased = {};
+  if (options?.aliases) {
+    for (const [aliasKey, sourceKey] of Object.entries(options.aliases)) {
+      if (sourceKey === void 0)
+        continue;
+      if (!Object.hasOwn(resolved, sourceKey)) {
+        throw new Error(`ENDPOINT_PROFILE_ALIAS_INVALID: alias "${aliasKey}" references unknown override key "${String(sourceKey)}"`);
+      }
+      aliased[aliasKey] = resolved[sourceKey];
+    }
+  }
+  return { ...live, ...resolved, ...aliased };
+}
+
 // node_modules/@postman-cs/automation-core/dist/http/gateway-client.js
-var DEFAULT_POSTMAN_BIFROST_BASE_URL = "https://bifrost-premium-https-v4.gw.postman.com";
+var DEFAULT_POSTMAN_BIFROST_BASE_URL = POSTMAN_ENDPOINTS.prod.us.bifrostBaseUrl;
 function isExpiredAuthError(status, body) {
   return status === 401 || body.includes("UNAUTHENTICATED") || body.includes("authenticationError");
 }
@@ -41250,107 +41390,32 @@ var PostmanGatewaySmokeClient = class _PostmanGatewaySmokeClient {
 };
 
 // src/lib/postman/base-urls.ts
+function projectEndpointProfile(stack, region = "us") {
+  const endpoints = resolvePostmanEndpoints(stack, region);
+  return {
+    apiBaseUrl: endpoints.apiBaseUrl,
+    bifrostBaseUrl: endpoints.bifrostBaseUrl,
+    cliInstallUrl: endpoints.cliInstallUrl,
+    gatewayBaseUrl: endpoints.gatewayBaseUrl,
+    iapubBaseUrl: endpoints.iapubBaseUrl
+  };
+}
 var POSTMAN_ENDPOINT_PROFILES = {
-  prod: {
-    apiBaseUrl: "https://api.getpostman.com",
-    bifrostBaseUrl: "https://bifrost-premium-https-v4.gw.postman.com",
-    cliInstallUrl: "https://dl-cli.pstmn.io/install/unix.sh",
-    gatewayBaseUrl: "https://gateway.postman.com",
-    iapubBaseUrl: "https://iapub.postman.co"
-  },
-  beta: {
-    apiBaseUrl: "https://api.getpostman-beta.com",
-    bifrostBaseUrl: "https://bifrost-https-v4.gw.postman-beta.com",
-    cliInstallUrl: "https://dl-cli.pstmn-beta.io/install/unix.sh",
-    gatewayBaseUrl: "https://gateway.postman-beta.com",
-    iapubBaseUrl: "https://iapub.postman.co"
-  }
-};
-var EU_PROD_ENDPOINTS = {
-  apiBaseUrl: "https://api.eu.postman.com",
-  bifrostBaseUrl: "https://bifrost-premium-https.gw.eu.postman.com",
-  gatewayBaseUrl: "https://gateway.eu.postman.com",
-  iapubBaseUrl: "https://iapub.eu.postman.co"
+  prod: projectEndpointProfile("prod", "us"),
+  beta: projectEndpointProfile("beta", "us")
 };
 function resolvePostmanEndpointProfile(stack, region = "us") {
-  if (stack === "beta" && region !== "us") {
-    throw new Error("postman-region=eu is only supported with postman-stack=prod");
-  }
-  const profile = POSTMAN_ENDPOINT_PROFILES[stack];
-  if (region === "eu") {
-    return { ...profile, ...EU_PROD_ENDPOINTS };
-  }
-  return profile;
+  return projectEndpointProfile(stack, region);
 }
-var EMULATOR_PROFILE_ENV = "POSTMAN_TEST_EMULATOR_PROFILE";
-var EMULATOR_PROFILE_NAME = "emulator";
 var ENDPOINT_OVERRIDE_ENV = {
   apiBaseUrl: "POSTMAN_TEST_API_BASE_URL",
   bifrostBaseUrl: "POSTMAN_TEST_BIFROST_BASE_URL",
   iapubBaseUrl: "POSTMAN_TEST_IAPUB_BASE_URL"
 };
-var LOOPBACK_HOSTS = /* @__PURE__ */ new Set(["127.0.0.1", "::1", "[::1]", "localhost"]);
-var OVERRIDE_FIELDS = Object.keys(ENDPOINT_OVERRIDE_ENV);
-function readEndpointEnv(env, name) {
-  return String(env[name] ?? "").trim();
-}
-function normalizeEndpointOverride(envName, raw) {
-  const invalid = (reason) => new Error(`ENDPOINT_PROFILE_OVERRIDE_INVALID: ${envName} ${reason}`);
-  let parsed;
-  try {
-    parsed = new URL(raw);
-  } catch {
-    throw invalid("must be an absolute http(s) URL");
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw invalid(`must use http or https, got "${parsed.protocol}"`);
-  }
-  if (parsed.username || parsed.password) {
-    throw invalid("must not embed credentials");
-  }
-  if (parsed.search || parsed.hash) {
-    throw invalid("must not carry a query string or fragment");
-  }
-  if (!LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
-    throw new Error(
-      `ENDPOINT_PROFILE_HOST_FORBIDDEN: ${envName} must target a loopback host (127.0.0.1, ::1, localhost), got "${parsed.hostname}"; the emulator profile cannot redirect credential-bearing traffic to a remote host.`
-    );
-  }
-  return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
-}
-function assertNoUnarmedOverrides(env) {
-  const set = OVERRIDE_FIELDS.map((field) => ENDPOINT_OVERRIDE_ENV[field]).filter(
-    (name) => Object.hasOwn(env, name)
-  );
-  if (set.length > 0) {
-    throw new Error(
-      `ENDPOINT_PROFILE_NOT_ARMED: ${set.join(", ")} set without ${EMULATOR_PROFILE_ENV}=${EMULATOR_PROFILE_NAME}; endpoint overrides are ignored unless the emulator profile is armed, so this would have hit live hosts.`
-    );
-  }
-}
 function applyEndpointOverrides(live, env = process.env) {
-  const profileName = readEndpointEnv(env, EMULATOR_PROFILE_ENV);
-  if (!profileName) {
-    assertNoUnarmedOverrides(env);
-    return live;
-  }
-  if (profileName !== EMULATOR_PROFILE_NAME) {
-    throw new Error(
-      `ENDPOINT_PROFILE_UNKNOWN: ${EMULATOR_PROFILE_ENV}="${profileName}"; supported values: ${EMULATOR_PROFILE_NAME}`
-    );
-  }
-  const resolved = {};
-  for (const field of OVERRIDE_FIELDS) {
-    const envName = ENDPOINT_OVERRIDE_ENV[field];
-    const raw = readEndpointEnv(env, envName);
-    if (!raw) {
-      throw new Error(
-        `ENDPOINT_PROFILE_OVERRIDE_MISSING: ${envName} is required when ${EMULATOR_PROFILE_ENV}=${EMULATOR_PROFILE_NAME}; the emulator profile never falls back to a live host.`
-      );
-    }
-    resolved[field] = normalizeEndpointOverride(envName, raw);
-  }
-  return { ...live, ...resolved };
+  return applyEmulatorEndpointOverrides(live, ENDPOINT_OVERRIDE_ENV, env, {
+    nonLoopbackErrorCode: "ENDPOINT_PROFILE_HOST_FORBIDDEN"
+  });
 }
 
 // src/lib/postman/pmak-diagnostics.ts
@@ -41813,7 +41878,8 @@ function crossCheckIdentities(args) {
   if (pmakTeamId && sessionTeamId && pmakTeamId !== sessionTeamId) {
     const level = args.mode === "enforce" ? "fail" : "note";
     const lead = level === "fail" ? "credential preflight FAILED" : "credential preflight note";
-    const fix = level === "fail" ? "Use one credential pair from a single parent org: re-mint the access token from the same parent org as postman-api-key (postman-resolve-service-token-action, or POST https://api.getpostman.com/service-account-tokens with that team's PMAK), or set postman-api-key to the matching parent org." : "Use one credential pair from a single parent org.";
+    const apiBase = (args.apiBaseUrl || POSTMAN_ENDPOINTS.prod.us.apiBaseUrl).replace(/\/+$/, "");
+    const fix = level === "fail" ? `Use one credential pair from a single parent org: re-mint the access token from the same parent org as postman-api-key (postman-resolve-service-token-action, or POST ${apiBase}/service-account-tokens with that team's PMAK), or set postman-api-key to the matching parent org.` : "Use one credential pair from a single parent org.";
     return {
       ok: false,
       level,
@@ -41903,8 +41969,9 @@ async function runCredentialPreflight(args) {
       );
     }
   } else {
+    const apiBase = (args.apiBaseUrl || POSTMAN_ENDPOINTS.prod.us.apiBaseUrl).replace(/\/+$/, "");
     const failure = getSessionResolutionFailure();
-    const detail = failure === "auth" ? "the access token was rejected by iapub (401/403), so it is invalid or expired. Re-mint it with postman-resolve-service-token-action (or POST https://api.getpostman.com/service-account-tokens) and re-run." : "iapub was unreachable after retries (network or 5xx). This is usually transient; re-run the job.";
+    const detail = failure === "auth" ? `the access token was rejected by iapub (401/403), so it is invalid or expired. Re-mint it with postman-resolve-service-token-action (or POST ${apiBase}/service-account-tokens) and re-run.` : "iapub was unreachable after retries (network or 5xx). This is usually transient; re-run the job.";
     const base = "postman: credential preflight could not resolve the access-token session identity from iapub: " + detail;
     if (args.mode === "enforce") {
       throw new Error(
@@ -41919,6 +41986,7 @@ async function runCredentialPreflight(args) {
     return;
   }
   const result = crossCheckIdentities({
+    apiBaseUrl: args.apiBaseUrl,
     pmak,
     session,
     workspaceTeamId: args.workspaceTeamId,
@@ -42291,11 +42359,7 @@ function parseBooleanInput(name, value, defaultValue) {
   throw new Error(`Invalid boolean value for ${name}: ${value}`);
 }
 function resolvePostmanRegionEndpoints(regionInput) {
-  const region = String(regionInput || "us").trim().toLowerCase();
-  if (region !== "us" && region !== "eu") {
-    throw new Error(`postman-region must be one of: us, eu; got: ${region}`);
-  }
-  return resolvePostmanEndpointProfile("prod", region);
+  return resolvePostmanEndpointProfile("prod", parsePostmanRegion(regionInput));
 }
 function getInput2(name, env) {
   const runnerEnvName = `INPUT_${name.replace(/ /g, "_").toUpperCase()}`;
